@@ -45,5 +45,6 @@ jobs:
           if ! git diff --quiet state/seen_opportunities.json; then
             git add state/seen_opportunities.json
             git commit -m "chore: update seen CFP/grant opportunities [skip ci]"
-            git push
+            git pull --rebase --autostash origin main
+            git push origin main
           fi

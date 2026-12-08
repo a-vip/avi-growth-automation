@@ -16,23 +16,22 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageDraw, ImageFont
 
-FEED_URL = "https://aviperera.com/feed/"
+API_URL = "https://aviperera.com/wp-json/wp/v2/posts?per_page=10&_fields=title,link,date,excerpt"
 STATE_PATH = pathlib.Path("state/published_posts.json")
 OUT_DIR = pathlib.Path("out/cards")
 UA = {"User-Agent": "AviGrowthBot/1.0 (+https://aviperera.com)"}
 
 
-def fetch_feed(url: str) -> list[dict]:
-    req = urllib.request.Request(url, headers=UA)
+def fetch_feed(_url: str = API_URL) -> list[dict]:
+    req = urllib.request.Request(API_URL, headers=UA)
     with urllib.request.urlopen(req, timeout=20) as resp:
-        xml_bytes = resp.read()
-    root = ET.fromstring(xml_bytes)
+        posts_raw = json.loads(resp.read().decode("utf-8"))
     items = []
-    for item in root.findall("./channel/item"):
-        title = html.unescape((item.findtext("title") or "").strip())
-        link = (item.findtext("link") or "").strip()
-        pub_date = (item.findtext("pubDate") or "").strip()
-        raw_desc = item.findtext("description") or ""
+    for p in posts_raw:
+        title = html.unescape(re.sub(r"<[^>]+>", " ", (p.get("title") or {}).get("rendered", "")).strip())
+        link = (p.get("link") or "").strip()
+        pub_date = (p.get("date") or "").strip()
+        raw_desc = (p.get("excerpt") or {}).get("rendered", "")
         desc = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw_desc)).strip())
         if title and link:
             items.append({"title": title, "link": link, "pubDate": pub_date, "summary": desc[:260]})
@@ -151,7 +150,7 @@ def main() -> int:
     state = json.loads(STATE_PATH.read_text(encoding="utf-8")) if STATE_PATH.exists() else {"published_urls": []}
     seen = set(state.get("published_urls", []))
 
-    posts = fetch_feed(FEED_URL)
+    posts = fetch_feed(API_URL)
     new_posts = [p for p in posts if p["link"] not in seen]
 
     # Always render a preview card for the latest post on manual run even if already seen

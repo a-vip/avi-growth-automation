@@ -45,5 +45,6 @@ jobs:
           if ! git diff --quiet state/seen_policy_items.json; then
             git add state/seen_policy_items.json
             git commit -m "chore: update seen policy radar URLs [skip ci]"
-            git push
+            git pull --rebase --autostash origin main
+            git push origin main
           fi
