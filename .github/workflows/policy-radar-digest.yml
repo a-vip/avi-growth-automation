@@ -1,0 +1,49 @@
+name: Weekly Global AI & LAWS Policy Radar
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  policy-radar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Scan Multilateral & National AI Policy Feeds
+        run: python scripts/policy_radar_digest.py
+
+      - name: Upload Policy Delta
+        uses: actions/upload-artifact@v4
+        with:
+          name: policy-radar-digest
+          path: out/policy_radar_digest.md
+
+      - name: Open Weekly Delta Issue for Tracker & Timeline Updates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git diff --quiet state/seen_policy_items.json && [ -f out/policy_radar_digest.md ]; then
+            gh issue create \
+              --title "Policy Radar Digest: New AI & LAWS Developments for Tracker/Timeline" \
+              --body-file out/policy_radar_digest.md || true
+          fi
+
+      - name: Commit Seen Policy State
+        run: |
+          git config user.name "avi-automation-bot"
+          git config user.email "bot@aviperera.com"
+          if ! git diff --quiet state/seen_policy_items.json; then
+            git add state/seen_policy_items.json
+            git commit -m "chore: update seen policy radar URLs [skip ci]"
+            git push
+          fi

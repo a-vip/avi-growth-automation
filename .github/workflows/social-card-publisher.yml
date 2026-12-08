@@ -1,0 +1,57 @@
+name: Social Card Publisher
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  publish-cards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Pillow
+        run: pip install --no-cache-dir pillow
+
+      - name: Generate Social Cards & Syndicate
+        env:
+          BSKY_HANDLE: ${{ secrets.BSKY_HANDLE }}
+          BSKY_APP_PASSWORD: ${{ secrets.BSKY_APP_PASSWORD }}
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
+        run: python scripts/social_card_publisher.py
+
+      - name: Upload Rendered Social Cards
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-distribution-cards
+          path: out/
+
+      - name: Open Distribution Draft Issue if State Changed
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git diff --quiet state/published_posts.json && [ -f out/distribution_draft.md ]; then
+            gh issue create \
+              --title "Distribution Ready: New Essay Card & LinkedIn/Substack Copy" \
+              --body-file out/distribution_draft.md || true
+          fi
+
+      - name: Commit Updated State
+        run: |
+          git config user.name "avi-automation-bot"
+          git config user.email "bot@aviperera.com"
+          if ! git diff --quiet state/published_posts.json; then
+            git add state/published_posts.json
+            git commit -m "chore: record syndicated post URLs [skip ci]"
+            git push
+          fi

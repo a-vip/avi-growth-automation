@@ -1,0 +1,49 @@
+name: CFP, Grant & Fellowship Scanner
+
+on:
+  schedule:
+    - cron: '0 9 * * 2,5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  scan-cfps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Scan Institutional Grants, Fellowships & CFPs
+        run: python scripts/cfp_grant_scanner.py
+
+      - name: Upload Digest Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfp-grant-digest
+          path: out/cfp_digest.md
+
+      - name: Open Digest Issue for Newly Found Opportunities
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git diff --quiet state/seen_opportunities.json && [ -f out/cfp_digest.md ]; then
+            gh issue create \
+              --title "Opportunities Radar: New Grants, Fellowships & CFPs Found" \
+              --body-file out/cfp_digest.md || true
+          fi
+
+      - name: Commit Seen State
+        run: |
+          git config user.name "avi-automation-bot"
+          git config user.email "bot@aviperera.com"
+          if ! git diff --quiet state/seen_opportunities.json; then
+            git add state/seen_opportunities.json
+            git commit -m "chore: update seen CFP/grant opportunities [skip ci]"
+            git push
+          fi
