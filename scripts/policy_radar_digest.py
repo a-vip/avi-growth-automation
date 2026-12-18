@@ -14,6 +14,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
+from http_utils import enable_ipv4_preferred, fetch_bytes
+
+enable_ipv4_preferred()
+
 STATE_PATH = pathlib.Path("state/seen_policy_items.json")
 OUT_PATH = pathlib.Path("out/policy_radar_digest.md")
 UA = {"User-Agent": "AviPolicyRadar/1.0 (+https://aviperera.com)"}
@@ -31,9 +35,7 @@ POLICY_TERMS = ("artificial intelligence", "ai ", "autonomous", "weapon", "algor
 def parse_feed(source_name: str, url: str) -> list[dict]:
     items = []
     try:
-        req = urllib.request.Request(url, headers=UA)
-        with urllib.request.urlopen(req, timeout=18) as resp:
-            data = resp.read()
+        data = fetch_bytes(url, headers=UA, timeout=20, retries=3)
         root = ET.fromstring(data)
         # Support both RSS2 <item> and Atom <entry>
         for entry in root.findall(".//item") + root.findall(".//{http://www.w3.org/2005/Atom}entry"):

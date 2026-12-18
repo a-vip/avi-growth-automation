@@ -14,6 +14,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from http_utils import enable_ipv4_preferred, fetch_bytes
+
+enable_ipv4_preferred()
+
 STATE_PATH = pathlib.Path("state/seen_opportunities.json")
 OUT_PATH = pathlib.Path("out/cfp_digest.md")
 UA = {"User-Agent": "AviOpportunityScanner/1.0 (+https://aviperera.com)"}
@@ -47,9 +51,7 @@ KEYWORDS = {
 def scan_source(name: str, url: str) -> list[dict]:
     found = []
     try:
-        req = urllib.request.Request(url, headers=UA)
-        with urllib.request.urlopen(req, timeout=18) as resp:
-            body = resp.read().decode("utf-8", errors="ignore")
+        body = fetch_bytes(url, headers=UA, timeout=20, retries=3).decode("utf-8", errors="ignore")
         links = re.findall(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', body, re.S | re.I)
         for href, raw_txt in links:
             txt = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw_txt)).strip())

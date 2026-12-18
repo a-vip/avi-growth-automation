@@ -16,26 +16,51 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageDraw, ImageFont
 
+from http_utils import enable_ipv4_preferred, fetch_bytes
+
+enable_ipv4_preferred()
+
 API_URL = "https://aviperera.com/wp-json/wp/v2/posts?per_page=10&_fields=title,link,date,excerpt"
+RSS_FALLBACK_URL = "https://aviperera.com/feed/"
 STATE_PATH = pathlib.Path("state/published_posts.json")
 OUT_DIR = pathlib.Path("out/cards")
 UA = {"User-Agent": "AviGrowthBot/1.0 (+https://aviperera.com)"}
 
 
-def fetch_feed(_url: str = API_URL) -> list[dict]:
-    req = urllib.request.Request(API_URL, headers=UA)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        posts_raw = json.loads(resp.read().decode("utf-8"))
-    items = []
-    for p in posts_raw:
-        title = html.unescape(re.sub(r"<[^>]+>", " ", (p.get("title") or {}).get("rendered", "")).strip())
-        link = (p.get("link") or "").strip()
-        pub_date = (p.get("date") or "").strip()
-        raw_desc = (p.get("excerpt") or {}).get("rendered", "")
+def _parse_rss(xml_bytes: bytes) -> list[dict]:
+    root = ET.fromstring(xml_bytes)
+    items: list[dict] = []
+    for entry in root.findall(".//item"):
+        title = html.unescape(re.sub(r"\s+", " ", (entry.findtext("title") or "")).strip())
+        link = (entry.findtext("link") or "").strip()
+        pub_date = (entry.findtext("pubDate") or "").strip()
+        raw_desc = entry.findtext("description") or ""
         desc = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw_desc)).strip())
         if title and link:
             items.append({"title": title, "link": link, "pubDate": pub_date, "summary": desc[:260]})
     return items
+
+
+def fetch_feed(_url: str = API_URL) -> list[dict]:
+    try:
+        raw = fetch_bytes(API_URL, headers=UA, timeout=20, retries=3)
+        posts_raw = json.loads(raw.decode("utf-8"))
+        items = []
+        for p in posts_raw:
+            title = html.unescape(re.sub(r"<[^>]+>", " ", (p.get("title") or {}).get("rendered", "")).strip())
+            link = (p.get("link") or "").strip()
+            pub_date = (p.get("date") or "").strip()
+            raw_desc = (p.get("excerpt") or {}).get("rendered", "")
+            desc = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw_desc)).strip())
+            if title and link:
+                items.append({"title": title, "link": link, "pubDate": pub_date, "summary": desc[:260]})
+        if items:
+            return items
+    except Exception as e:
+        print(f"[warn] WP REST API fetch failed ({e}); trying RSS fallback {RSS_FALLBACK_URL}")
+
+    rss_bytes = fetch_bytes(RSS_FALLBACK_URL, headers=UA, timeout=20, retries=3)
+    return _parse_rss(rss_bytes)
 
 
 def load_font(size: int, bold: bool = False):
