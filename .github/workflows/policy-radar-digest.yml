@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Scan Multilateral & National AI Policy Feeds
         run: python scripts/policy_radar_digest.py

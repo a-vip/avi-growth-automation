@@ -22,9 +22,17 @@ enable_ipv4_preferred()
 
 API_URL = "https://aviperera.com/wp-json/wp/v2/posts?per_page=10&_fields=title,link,date,excerpt"
 RSS_FALLBACK_URL = "https://aviperera.com/feed/"
+ARCHIVE_MIRROR_URL = "https://raw.githubusercontent.com/a-vip/avi-research-archive/main/docs/posts_index.json"
 STATE_PATH = pathlib.Path("state/published_posts.json")
 OUT_DIR = pathlib.Path("out/cards")
-UA = {"User-Agent": "AviGrowthBot/1.0 (+https://aviperera.com)"}
+UA = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json,application/rss+xml,text/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 
 def _parse_rss(xml_bytes: bytes) -> list[dict]:
@@ -59,8 +67,32 @@ def fetch_feed(_url: str = API_URL) -> list[dict]:
     except Exception as e:
         print(f"[warn] WP REST API fetch failed ({e}); trying RSS fallback {RSS_FALLBACK_URL}")
 
-    rss_bytes = fetch_bytes(RSS_FALLBACK_URL, headers=UA, timeout=20, retries=3)
-    return _parse_rss(rss_bytes)
+    try:
+        rss_bytes = fetch_bytes(RSS_FALLBACK_URL, headers=UA, timeout=20, retries=2)
+        items = _parse_rss(rss_bytes)
+        if items:
+            return items
+    except Exception as e:
+        print(f"[warn] RSS fallback failed ({e}); trying GitHub mirror {ARCHIVE_MIRROR_URL}")
+
+    try:
+        raw_mirror = fetch_bytes(ARCHIVE_MIRROR_URL, headers=UA, timeout=20, retries=2)
+        mirror = json.loads(raw_mirror.decode("utf-8"))
+        items = []
+        for p in (mirror.get("posts") or [])[:10]:
+            title = html.unescape(re.sub(r"<[^>]+>", " ", p.get("title", "")).strip())
+            link = (p.get("link") or "").strip()
+            pub_date = (p.get("date") or "").strip()
+            desc = html.unescape(re.sub(r"\s+", " ", p.get("excerpt", "")).strip())
+            if title and link:
+                items.append({"title": title, "link": link, "pubDate": pub_date, "summary": desc[:260]})
+        if items:
+            print(f"[OK] Tier 3 (GitHub Mirror): loaded {len(items)} posts from avi-research-archive")
+            return items
+    except Exception as e:
+        print(f"[warn] GitHub mirror fallback failed ({e})")
+
+    return []
 
 
 def load_font(size: int, bold: bool = False):
@@ -176,6 +208,9 @@ def main() -> int:
     seen = set(state.get("published_urls", []))
 
     posts = fetch_feed(API_URL)
+    if not posts:
+        print("::warning::All 3 upstream tiers (WP REST, RSS, GitHub mirror) temporarily unreachable; skipping social card run.")
+        return 0
     new_posts = [p for p in posts if p["link"] not in seen]
 
     # Always render a preview card for the latest post on manual run even if already seen
